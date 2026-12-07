@@ -3,21 +3,49 @@
  * © 2025 NHR@HPC, FAU Erlangen-Nuremberg. All rights reserved.
  */
 
+const STATIC_NET_GPU_PRICES = {
+    H100: 25818,
+    GH200: 25000,
+    B300: 55913,
+    A100: 7264,
+    A40: 4275,
+    L4: 2200,
+    L40: 6024,
+    L40S: 6100
+};
+
+const PRICE_TRACKED_GPUS = ["H100", "GH200", "B300", "A100", "A40", "L4", "L40", "L40S"];
+
+const trackedGPUPrices = Object.fromEntries(
+    PRICE_TRACKED_GPUS.map(name => [name, { cost: STATIC_NET_GPU_PRICES[name] * 1.19, source: "Static" }])
+);
+
 async function updateGPUPrices() {
     document.getElementById('loading-spinner').style.display = 'block';
-    const gpuNames = ["H100", "GH200", "A100", "A40", "L4", "L40", "L40S"];
+    const gpuNames = PRICE_TRACKED_GPUS;
     const updatedPrices = {};
 
     try {
-        for (const gpu of gpuNames) {
-            const response = await fetch(`/.netlify/functions/fetch-price?gpu=${gpu}`);
-            console.log(`---LOG--- updateGPUPrices - ${gpu} Response Status:`, response.status);
-            const data = await response.json();
-            console.log(`---LOG--- updateGPUPrices - ${gpu} Raw Data:`, JSON.stringify(data));
-            if (data.price) {
-                updatedPrices[gpu] = data.price;
+        await Promise.all(
+            gpuNames.map(async gpu => {
+                const response = await fetch(`/.netlify/functions/fetch-price?gpu=${gpu}`);
+                console.log(`---LOG--- updateGPUPrices - ${gpu} Response Status:`, response.status);
+                const data = await response.json();
+                console.log(`---LOG--- updateGPUPrices - ${gpu} Raw Data:`, JSON.stringify(data));
+                if (data.price) {
+                    updatedPrices[gpu] = data.price;
+                }
+            })
+        );
+
+        gpuNames.forEach(name => {
+            if (updatedPrices[name]) {
+                trackedGPUPrices[name] = {
+                    cost: updatedPrices[name] * 1.19,
+                    source: "Live"
+                };
             }
-        }
+        });
 
         activeGPUData.forEach(gpu => {
             if (updatedPrices[gpu.name]) {
@@ -32,6 +60,11 @@ async function updateGPUPrices() {
 
         const now = new Date();
         document.getElementById('last-updated').innerText = "Last Updated: " + now.toLocaleString();
+
+        const metricEl = document.getElementById('priceMetric');
+        if (metricEl) {
+            loadPriceHistory(metricEl.value, true);
+        }
 
     } catch (error) {
         console.error("---LOG--- updateGPUPrices - Failed to fetch live GPU prices:", error);
@@ -78,10 +111,12 @@ async function handlePriceSourceChange() {
 
 function saveOldGPUPrices() {
     oldGPUPrices = {};
-    activeGPUData.forEach(gpu => {
-        oldGPUPrices[gpu.name] = {
-            cost: gpu.cost,
-            source: gpu.priceSource || "Static"
+    PRICE_TRACKED_GPUS.forEach(name => {
+        const activeGpu = activeGPUData.find(g => g.name === name);
+        const current = trackedGPUPrices[name];
+        oldGPUPrices[name] = {
+            cost: activeGpu ? activeGpu.cost : current.cost,
+            source: (activeGpu ? activeGpu.priceSource : current.source) || "Static"
         };
     });
     console.log("---LOG--- saveOldGPUPrices - Saved old prices:", JSON.stringify(oldGPUPrices));
@@ -107,18 +142,17 @@ async function updatePricesAccordingToSelection() {
 
 function loadStaticGPUPrices() {
     console.log("---LOG--- loadStaticGPUPrices - Start.", JSON.stringify(activeGPUData.map(g => ({ name: g.name, cost: g.cost, priceSource: g.priceSource }))));
-    const staticPrices = {
-        H100: 25818,
-        GH200: 25000,
-        A100: 7264,
-        A40: 4275,
-        L4: 2200,
-        L40: 6024,
-        L40S: 6100
-    };
+    PRICE_TRACKED_GPUS.forEach(name => {
+        if (STATIC_NET_GPU_PRICES[name]) {
+            trackedGPUPrices[name] = {
+                cost: STATIC_NET_GPU_PRICES[name] * 1.19,
+                source: "Static"
+            };
+        }
+    });
     activeGPUData.forEach(gpu => {
-        if (staticPrices[gpu.name]) {
-            gpu.cost = staticPrices[gpu.name] * 1.19;
+        if (STATIC_NET_GPU_PRICES[gpu.name]) {
+            gpu.cost = STATIC_NET_GPU_PRICES[gpu.name] * 1.19;
             gpu.priceSource = "Static";
         }
     });
@@ -130,6 +164,16 @@ function loadCachedGPUPrices() {
     const cached = localStorage.getItem('cachedGPUPrices');
     if (cached) {
         const parsed = JSON.parse(cached);
+        PRICE_TRACKED_GPUS.forEach(name => {
+            if (parsed[name]) {
+                trackedGPUPrices[name] = {
+                    cost: parsed[name] * 1.19,
+                    source: "Live"
+                };
+            } else {
+                trackedGPUPrices[name].source = "Live";
+            }
+        });
         activeGPUData.forEach(gpu => {
             if (parsed[gpu.name]) {
                 gpu.cost = parsed[gpu.name] * 1.19;
@@ -140,6 +184,9 @@ function loadCachedGPUPrices() {
         });
         console.log("---LOG--- loadCachedGPUPrices - End (cache found):", JSON.stringify(activeGPUData.map(g => ({ name: g.name, cost: g.cost, priceSource: g.priceSource }))));
     } else {
+        PRICE_TRACKED_GPUS.forEach(name => {
+            trackedGPUPrices[name].source = "Live";
+        });
         activeGPUData.forEach(gpu => {
             gpu.priceSource = "Live";
         });
@@ -148,23 +195,24 @@ function loadCachedGPUPrices() {
 }
 
 function compareOldAndNewPrices() {
-    console.log("---LOG--- compareOldAndNewPrices - Start.", JSON.stringify(oldGPUPrices), JSON.stringify(activeGPUData.map(g => ({ name: g.name, cost: g.cost, priceSource: g.priceSource }))));
+    console.log("---LOG--- compareOldAndNewPrices - Start.", JSON.stringify(oldGPUPrices), JSON.stringify(trackedGPUPrices));
     const list = document.getElementById('price-difference-list');
     list.innerHTML = '';
 
-    activeGPUData.forEach(gpu => {
-        const old = oldGPUPrices[gpu.name];
-        const current = gpu;
+    PRICE_TRACKED_GPUS.forEach(name => {
+        const old = oldGPUPrices[name];
+        const activeGpu = activeGPUData.find(g => g.name === name);
+        const currentCost = activeGpu ? activeGpu.cost : trackedGPUPrices[name].cost;
+        const newSource = (activeGpu ? activeGpu.priceSource : trackedGPUPrices[name].source) || "Static";
 
         if (!old) {
-            console.warn(`---LOG--- compareOldAndNewPrices - No old price found for ${gpu.name}`);
+            console.warn(`---LOG--- compareOldAndNewPrices - No old price found for ${name}`);
             return;
         }
 
         const oldCost = old.cost;
-        const newCost = current.cost;
+        const newCost = currentCost;
         const oldSource = old.source;
-        const newSource = current.priceSource;
 
         const listItem = document.createElement('li');
         listItem.style.marginBottom = '8px';
@@ -173,15 +221,15 @@ function compareOldAndNewPrices() {
         const threshold = 0.01;
 
         if (priceDiff < threshold) {
-            listItem.innerHTML = `➖ <strong>${gpu.name}</strong>: No change (Old: ${oldCost.toFixed(2)} € ${oldSource}, New: ${newCost.toFixed(1)} € ${newSource})`;
+            listItem.innerHTML = `➖ <strong>${name}</strong>: No change (Old: ${oldCost.toFixed(2)} € ${oldSource}, New: ${newCost.toFixed(1)} € ${newSource})`;
             listItem.style.color = 'gray';
         } else if (newCost > oldCost) {
             const percentChange = ((newCost - oldCost) / oldCost) * 100;
-            listItem.innerHTML = `📈 <strong>${gpu.name}</strong>: +${percentChange.toFixed(2)}% more expensive (Old: ${oldCost.toFixed(1)} € ${oldSource}, New: ${newCost.toFixed(1)} € ${newSource})`;
+            listItem.innerHTML = `📈 <strong>${name}</strong>: +${percentChange.toFixed(2)}% more expensive (Old: ${oldCost.toFixed(1)} € ${oldSource}, New: ${newCost.toFixed(1)} € ${newSource})`;
             listItem.style.color = 'red';
         } else {
             const percentChange = ((oldCost - newCost) / oldCost) * 100;
-            listItem.innerHTML = `📉 <strong>${gpu.name}</strong>: -${percentChange.toFixed(2)}% cheaper (Old: ${oldCost.toFixed(1)} € ${oldSource}, New: ${newCost.toFixed(1)} € ${newSource})`;
+            listItem.innerHTML = `📉 <strong>${name}</strong>: -${percentChange.toFixed(2)}% cheaper (Old: ${oldCost.toFixed(1)} € ${oldSource}, New: ${newCost.toFixed(1)} € ${newSource})`;
             listItem.style.color = 'green';
         }
 
@@ -205,7 +253,7 @@ async function fetchPriceHistoryData(forceRefresh = false) {
   }
 
   const rawData = await response.json();
-  const gpuList = ['H100', 'GH200', 'A100', 'A40', 'L4', 'L40', 'L40S'];
+  const gpuList = [...PRICE_TRACKED_GPUS];
   const grouped = {};
   const byGpuAndTs = {};
   const uniqueTsSet = new Set();
@@ -231,6 +279,30 @@ async function fetchPriceHistoryData(forceRefresh = false) {
   });
 
   const sortedTimestamps = Array.from(uniqueTsSet).sort((a, b) => a - b);
+
+  // Ensure newly added GPUs (e.g. B300 before prices.json is pushed) display on the chart immediately
+  if (sortedTimestamps.length > 0) {
+    const latestTs = sortedTimestamps[sortedTimestamps.length - 1];
+    const cachedLive = JSON.parse(localStorage.getItem('cachedGPUPrices') || '{}');
+    gpuList.forEach(gpu => {
+      if (grouped[gpu].length === 0 && STATIC_NET_GPU_PRICES[gpu]) {
+        const staticPrice = STATIC_NET_GPU_PRICES[gpu];
+        const livePrice = cachedLive[gpu] || staticPrice;
+        const percentDiff = parseFloat((((livePrice - staticPrice) / staticPrice) * 100).toFixed(2));
+        const fallbackEntry = {
+          gpu,
+          staticPrice,
+          livePrice,
+          percentDiff,
+          date: new Date(latestTs).toISOString(),
+          ts: latestTs
+        };
+        grouped[gpu].push(fallbackEntry);
+        byGpuAndTs[gpu].set(latestTs, fallbackEntry);
+      }
+    });
+  }
+
   const labels = sortedTimestamps.map(ts => new Date(ts));
 
   cachedPriceHistoryData = { gpuList, grouped, byGpuAndTs, sortedTimestamps, labels };
@@ -393,13 +465,14 @@ if (peakJumpPoints.length > 0) {
 
 function getColor(index, alpha = 1) {
   const colors = [
-    `rgba(255, 159, 64, ${alpha})`,   // orange
-    `rgba(54, 162, 235, ${alpha})`,   // blue
-    `rgba(75, 192, 192, ${alpha})`,   // green
-    `rgba(255, 99, 132, ${alpha})`,   // red
-    `rgba(153, 102, 255, ${alpha})`,  // purple
-    `rgba(100, 181, 246, ${alpha})`,  // teal
-    `rgba(160, 120, 90, ${alpha})`    // brown
+    `rgba(255, 159, 64, ${alpha})`,   // orange (H100)
+    `rgba(54, 162, 235, ${alpha})`,   // blue (GH200)
+    `rgba(236, 64, 122, ${alpha})`,   // magenta (B300)
+    `rgba(75, 192, 192, ${alpha})`,   // green (A100)
+    `rgba(255, 99, 132, ${alpha})`,   // red (A40)
+    `rgba(153, 102, 255, ${alpha})`,  // purple (L4)
+    `rgba(100, 181, 246, ${alpha})`,  // teal (L40)
+    `rgba(160, 120, 90, ${alpha})`    // brown (L40S)
   ];
   return colors[index % colors.length];
 }
@@ -591,23 +664,35 @@ GPU_data.forEach(gpu => {
 	if (dvfs) gpu.DVFS_PARAMS = dvfs;
 });
 
-function computeGpuPowerDVFS(gpu, basePower, gpuFreq, workload, benchmarkId) {
-  const dvfsParamsObj = DVFS_PARAMS[gpu.name];
+function computeGpuPowerDVFS(gpuOrName, basePower, gpuFreq, workload, benchmarkId, { respectCustomCap = true } = {}) {
+  const isObj = typeof gpuOrName === "object" && gpuOrName !== null;
+  const gpuName = isObj ? gpuOrName.name : gpuOrName;
+  const tdpRef = GPU_TDP_REF[gpuName] ?? (isObj ? gpuOrName.tdp_ref : undefined) ?? Infinity;
+  const effectiveTdpCap = (respectCustomCap && isObj)
+    ? Math.min(tdpRef, getEffectiveGPUPower(gpuOrName))
+    : tdpRef;
+
+  const dvfsParamsObj = DVFS_PARAMS[gpuName];
   if (!dvfsParamsObj) return basePower;
 
   const dvfsParams = dvfsParamsObj[workload]?.[benchmarkId];
-  if (!dvfsParams) return basePower;
-
-  const { f_t, b1, c1, a2, b2, c2 } = dvfsParams;
-  //const f_norm = gpuFreq / gpu.f_ref;
-
-  let phi;
-  if (gpuFreq <= f_t) {
-    phi = b1 * gpuFreq + c1;
-  } else {
-    phi = a2 * gpuFreq * gpuFreq + b2 * gpuFreq + c2;
+  if (!dvfsParams) {
+    return basePower !== null && basePower !== undefined
+      ? Math.min(basePower, effectiveTdpCap)
+      : null;
   }
-  return Math.min(phi, gpu.tdp_ref); // TDP CLAMP 
+
+  const { f_t, b1, c1, a2, b2, c2, p_max, p_plateau } = dvfsParams;
+  const phi = gpuFreq <= f_t
+    ? b1 * gpuFreq + c1
+    : a2 * gpuFreq * gpuFreq + b2 * gpuFreq + c2;
+
+  const modelCap = Math.min(
+    effectiveTdpCap,
+    p_max ?? effectiveTdpCap,
+    p_plateau ?? p_max ?? effectiveTdpCap
+  );
+  return Math.max(0, Math.min(phi, modelCap));
 }
 
 function computeGpuPerfDVFS(gpuName, basePerf, gpuFreq, workload, benchmarkId, { asWorkNormalized = true } = {}) {
@@ -966,12 +1051,80 @@ function updateSlidersFromGlobal() {
 }
 
 function showPowerModel() {
-    const rows = GPU_data.map(gpu => {
-        const f_ref = GPU_F_REF[gpu.name] ?? "N/A";
-        const tdp_ref = GPU_TDP_REF[gpu.name] ?? "N/A";
-        const dvfs = gpu.DVFS_PARAMS;
+    const workload = document.getElementById("workload")?.value || "GROMACS";
+    const selectedBenchmark = parseInt(document.getElementById("benchmarkId")?.value, 10) || 1;
+    const fittedGpuNames = Object.keys(DVFS_PARAMS).filter(
+        gpuName => DVFS_PARAMS[gpuName]?.[workload] && Object.keys(DVFS_PARAMS[gpuName][workload]).length > 0
+    );
 
-        if (!dvfs || Object.keys(dvfs).length === 0) {
+    let tableHeader = "";
+    let rows = "";
+
+    if (fittedGpuNames.length > 0) {
+        const availableIds = Object.keys(DVFS_PARAMS[fittedGpuNames[0]][workload]).map(Number).sort((a, b) => a - b);
+        const benchId = availableIds.includes(selectedBenchmark) ? selectedBenchmark : availableIds[0];
+        const benchLabel = `Benchmark ${benchId}`;
+
+        tableHeader = `
+            <tr>
+                <th>GPU</th>
+                <th>f_ref (MHz)</th>
+                <th>W_TDP (W)</th>
+                <th>Fitted Power Model (${workload} – ${benchLabel}): W(f_GPU) = min(W_TDP, P_plateau, φ(f_GPU))</th>
+            </tr>
+        `;
+
+        rows = fittedGpuNames.map(gpuName => {
+            const f_ref = GPU_F_REF[gpuName] ?? "N/A";
+            const tdp_ref = GPU_TDP_REF[gpuName] ?? "N/A";
+            const params = DVFS_PARAMS[gpuName]?.[workload]?.[benchId];
+
+            if (!params) {
+                return `
+                <tr>
+                    <td>${gpuName}</td>
+                    <td>${f_ref} MHz</td>
+                    <td>${tdp_ref} W</td>
+                    <td>No DVFS parameters available</td>
+                </tr>
+                `;
+            }
+
+            const effectiveCap = Math.min(
+                typeof tdp_ref === "number" ? tdp_ref : Infinity,
+                params.p_max ?? Infinity,
+                params.p_plateau ?? Infinity
+            );
+            const rmseLine = params.rmse_w !== undefined ? `\n(RMSE: ${params.rmse_w.toFixed(2)} W)` : "";
+            const phiFormula = `φ(f_GPU) [W] =
+{
+  ${params.b1.toFixed(6)} * f_GPU + ${params.c1.toFixed(4)},   if f_GPU ≤ ${params.f_t} MHz
+  ${params.a2.toExponential(4)} * f_GPU² + ${params.b2.toFixed(6)} * f_GPU + ${params.c2.toFixed(4)},   if f_GPU > ${params.f_t} MHz
+}
+W(f_GPU) = min(${effectiveCap.toFixed(1)}, φ(f_GPU))${rmseLine}`;
+
+            return `
+            <tr>
+                <td>${gpuName}</td>
+                <td>${f_ref} MHz</td>
+                <td>${tdp_ref} W</td>
+                <td style="white-space: pre-line; font-family: monospace;">${phiFormula}</td>
+            </tr>
+            `;
+        }).join("");
+    } else {
+        tableHeader = `
+            <tr>
+                <th>GPU</th>
+                <th>f_base (MHz)</th>
+                <th>W_TDP (W)</th>
+                <th>Power Model W(f_GPU) = min(W_TDP, φ(f_GPU))</th>
+            </tr>
+        `;
+
+        rows = GPU_data.map(gpu => {
+            const f_ref = GPU_F_REF[gpu.name] ?? "N/A";
+            const tdp_ref = GPU_TDP_REF[gpu.name] ?? "N/A";
             return `
             <tr>
                 <td>${gpu.name}</td>
@@ -980,28 +1133,8 @@ function showPowerModel() {
                 <td>No DVFS parameters available</td>
             </tr>
             `;
-        }
-
-        const firstWorkload = Object.keys(dvfs)[0];
-        const firstBenchmark = Object.keys(dvfs[firstWorkload])[0];
-        const params = dvfs[firstWorkload][firstBenchmark];
-
-        const phiFormula = `
-φ(f_GPU) =
-{
-  ${params.b1} * f_GPU + ${params.c1},          if f_GPU ≤ ${params.f_t} * f_ref
-  ${params.a2} * f_GPU² + ${params.b2} * f_GPU + ${params.c2},  if f_GPU > ${params.f_t} * f_ref
-}`;
-
-        return `
-        <tr>
-            <td>${gpu.name}</td>
-            <td>${f_ref} MHz</td>
-            <td>${tdp_ref} W</td>
-            <td style="white-space: pre-line; font-family: monospace;">${phiFormula}</td>
-        </tr>
-        `;
-    }).join("");
+        }).join("");
+    }
 
     const modal = document.createElement("div");
     modal.style.position = "fixed";
@@ -1016,15 +1149,10 @@ function showPowerModel() {
     modal.style.zIndex = 1000;
     modal.style.overflowY = "auto";
     modal.innerHTML = `
-        <h2 style="color: #000;">GPU Power Model</h2>
+        <h2 style="color: #000;">GPU Power Model (${workload})</h2>
         <table style="width:100%; border-collapse: collapse;" border="1">
             <thead>
-                <tr>
-                    <th>GPU</th>
-                    <th>f_base (MHz)</th>
-                    <th>W_TDP (W)</th>
-                    <th>Power Model W(f_GPU)=min(W_TDP, φ(f_GPU))</th>
-                </tr>
+                ${tableHeader}
             </thead>
             <tbody>
                 ${rows}
@@ -1060,12 +1188,21 @@ function showPowerPlotsAllBenchmarks() {
     container.style.justifyContent = "center";
 
     const workload = document.getElementById("workload").value;
-    const benchmarkIds = Object.keys(GPU_data[0].DVFS_PARAMS[workload]);
+    const fittedGpuNames = Object.keys(DVFS_PARAMS).filter(
+        gpuName => DVFS_PARAMS[gpuName]?.[workload] && Object.keys(DVFS_PARAMS[gpuName][workload]).length > 0
+    );
+    const useFittedModel = fittedGpuNames.length > 0;
+
+    const benchmarkIds = useFittedModel
+        ? Object.keys(PERF_BENCHMARK_META[workload] || DVFS_PARAMS[fittedGpuNames[0]][workload])
+            .map(Number)
+            .sort((a, b) => a - b)
+        : Object.keys(GPU_data[0]?.power?.[workload] || {});
 
     benchmarkIds.forEach(benchmarkId => {
         const plotWrapper = document.createElement("div");
         plotWrapper.style.width = "420px";
-        plotWrapper.style.height = "320px";
+        plotWrapper.style.height = "340px";
         plotWrapper.style.border = "1px solid #ccc";
         plotWrapper.style.padding = "10px";
         plotWrapper.style.background = "#fafafa";
@@ -1085,62 +1222,70 @@ function showPowerPlotsAllBenchmarks() {
         container.appendChild(plotWrapper);
 
         const ctx = canvas.getContext("2d");
-        let labels = null;
         const datasets = [];
+        const step = 15;
+        let xMin = useFittedModel ? 210 : 0;
+        let xMax = 0;
 
-        GPU_data.forEach(gpu => {
-            const f_ref = GPU_F_REF[gpu.name];
-            const dvfs = gpu.DVFS_PARAMS?.[workload]?.[benchmarkId];
-            if (!f_ref || !dvfs) return;
+        if (useFittedModel) {
+            fittedGpuNames.forEach(gpuName => {
+                const dvfs = DVFS_PARAMS[gpuName]?.[workload]?.[benchmarkId];
+                if (!dvfs) return;
 
-            const freqs = [];
-            const powers = [];
-            const maxF = f_ref * 1.2;
-            const step = 15;
+                const bounds = PERF_GPU_FREQ_BOUNDS[gpuName] || { min: 210, max: GPU_F_REF[gpuName] || 1980 };
+                const points = [];
 
-            for (let f = 0; f <= maxF; f += step) {
-                freqs.push(Math.round(f));
-                const W_TDP = gpu.tdp_ref;
-                if (!W_TDP) return;
-
-                let phi;
-                if (f <= dvfs.f_t) {
-                    phi = dvfs.b1 * f + dvfs.c1;
-                } else {
-                    phi = dvfs.a2 * f * f + dvfs.b2 * f + dvfs.c2;
+                for (let f = bounds.min; f <= bounds.max; f += step) {
+                    const power = computeGpuPowerDVFS(gpuName, null, f, workload, benchmarkId, { respectCustomCap: false });
+                    points.push({ x: f, y: power });
+                }
+                if ((bounds.max - bounds.min) % step !== 0) {
+                    const power = computeGpuPowerDVFS(gpuName, null, bounds.max, workload, benchmarkId, { respectCustomCap: false });
+                    points.push({ x: bounds.max, y: power });
                 }
 
-                powers.push(Math.min(W_TDP, phi));
-            }
+                if (bounds.min < xMin) xMin = bounds.min;
+                if (bounds.max > xMax) xMax = bounds.max;
 
-            if (!labels) labels = freqs;
-
-            datasets.push({
-                label: gpu.name,
-                data: powers,
-                fill: false,
-                tension: 0.15,
-                borderWidth: 1.5,
-                pointRadius: 1
+                datasets.push({
+                    label: gpuName,
+                    data: points,
+                    fill: false,
+                    tension: 0.15,
+                    borderWidth: 1.5,
+                    pointRadius: 1
+                });
             });
-        });
+        }
 
         const chart = new Chart(ctx, {
             type: "line",
-            data: { labels, datasets },
+            data: { datasets },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 layout: { padding: { bottom: 50 } },
-                plugins: { legend: { position: "top" } },
+                plugins: {
+                    legend: { position: "top" },
+                    tooltip: {
+                        callbacks: {
+                            label: context => {
+                                return `${context.dataset.label}: ${context.parsed.y.toFixed(1)} W @ ${context.parsed.x} MHz`;
+                            }
+                        }
+                    }
+                },
                 scales: {
                     x: {
+                        type: "linear",
+                        min: xMin,
+                        max: xMax || undefined,
                         title: { display: true, text: "GPU Graphics Frequency (MHz)" },
                         ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 6 }
                     },
                     y: {
                         min: 0,
-                        title: { display: true, text: "Power W(f_GPU)=min(W_TDP, φ(f_GPU))" }
+                        title: { display: true, text: "Power W(f_GPU) (W)" }
                     }
                 }
             }

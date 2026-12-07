@@ -32,6 +32,7 @@ jobs:
         run: |
           curl -s "$SITE_URL/.netlify/functions/fetch-price?gpu=H100" > h100-price.json
           curl -s "$SITE_URL/.netlify/functions/fetch-price?gpu=GH200" > gh200-price.json
+          curl -s "$SITE_URL/.netlify/functions/fetch-price?gpu=B300" > b300-price.json
           curl -s "$SITE_URL/.netlify/functions/fetch-price?gpu=A100" > a100-price.json
           curl -s "$SITE_URL/.netlify/functions/fetch-price?gpu=A40" > a40-price.json
           curl -s "$SITE_URL/.netlify/functions/fetch-price?gpu=L4" > l4-price.json
@@ -47,6 +48,7 @@ jobs:
 
           h100_price=$(cat h100-price.json | jq -r '.price // "null"')
           gh200_price=$(cat gh200-price.json | jq -r '.price // "null"')
+          b300_price=$(cat b300-price.json | jq -r '.price // "null"')
           a100_price=$(cat a100-price.json | jq -r '.price // "null"')
           a40_price=$(cat a40-price.json | jq -r '.price // "null"')
           l4_price=$(cat l4-price.json | jq -r '.price // "null"')
@@ -59,6 +61,7 @@ jobs:
           jq ". += [
             {\"gpu\": \"H100\", \"staticPrice\": (25818), \"livePrice\": $h100_price, \"date\": \"$current_date\", \"url\": \"https://www.deltacomputer.com/nvidia-h100-80gb.html\"},
             {\"gpu\": \"GH200\", \"staticPrice\": (25000), \"livePrice\": $gh200_price, \"date\": \"$current_date\", \"url\": \"https://www.deltacomputer.com/d14n-m2-gh-edu.html\"},
+            {\"gpu\": \"B300\", \"staticPrice\": (55913), \"livePrice\": $b300_price, \"date\": \"$current_date\", \"url\": \"https://www.deltacomputer.com/nvidia-dgx-b300-2304gb.html\"},
             {\"gpu\": \"A100\", \"staticPrice\": (7264), \"livePrice\": $a100_price, \"date\": \"$current_date\", \"url\": \"Not Available\"},
             {\"gpu\": \"A40\", \"staticPrice\": (4275), \"livePrice\": $a40_price, \"date\": \"$current_date\", \"url\": \"Not Available\"},
             {\"gpu\": \"L4\", \"staticPrice\": (2200), \"livePrice\": $l4_price, \"date\": \"$current_date\", \"url\": \"https://www.deltacomputer.com/nvidia-l4.html\"},

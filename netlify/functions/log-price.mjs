@@ -1,4 +1,12 @@
-import { Octokit } from "@octokit/rest";
+let octokitInstance = null;
+
+async function getOctokit() {
+  if (!octokitInstance) {
+    const { Octokit } = await import("@octokit/rest");
+    octokitInstance = new Octokit({ auth: process.env.MY_GITHUB_TOKEN });
+  }
+  return octokitInstance;
+}
 
 export async function handler(event) {
   if (event.httpMethod !== 'POST') {
@@ -8,14 +16,13 @@ export async function handler(event) {
   const { gpu, livePrice, staticPrice } = JSON.parse(event.body);
   const date = new Date().toISOString().split('T')[0];
 
-  const octokit = new Octokit({ auth: process.env.MY_GITHUB_TOKEN });
-
   const owner = process.env.GITHUB_OWNER || "manfredo103";
   const repo = process.env.GITHUB_REPO || "Wattlytics";
   const branch = process.env.GITHUB_BRANCH;
   const path = "data/prices.json";
 
   try {
+    const octokit = await getOctokit();
     const { data: file } = await octokit.repos.getContent({
       owner,
       repo,

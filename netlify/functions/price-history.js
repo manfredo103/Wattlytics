@@ -1,6 +1,3 @@
-import { Octokit } from "@octokit/rest";
-
-const octokit = new Octokit({ auth: process.env.MY_GITHUB_TOKEN });
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes in-memory warm cache
 
 const RESPONSE_HEADERS = {
@@ -9,8 +6,17 @@ const RESPONSE_HEADERS = {
   "Netlify-CDN-Cache-Control": "public, durable, max-age=3600, stale-while-revalidate=86400",
 };
 
+let octokitInstance = null;
 let cachedBody = null;
 let cacheTimestamp = 0;
+
+async function getOctokit() {
+  if (!octokitInstance) {
+    const { Octokit } = await import("@octokit/rest");
+    octokitInstance = new Octokit({ auth: process.env.MY_GITHUB_TOKEN });
+  }
+  return octokitInstance;
+}
 
 export async function handler(event) {
   const forceRefresh = event?.queryStringParameters?.refresh === "1";
@@ -29,6 +35,7 @@ export async function handler(event) {
   const path = "data/prices.json";
 
   try {
+    const octokit = await getOctokit();
     const { data: rawFile } = await octokit.repos.getContent({
       owner,
       repo,
