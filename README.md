@@ -16,7 +16,7 @@
 ## Tasks
 
 ### 1. Update GPUs
-- [ ] Update GPUs (add deltacompter websites)
+- [ ] Update GPUs like MI300X and all NHR@FAU test cluster systems (add deltacompter/any other websites) -- Added B300 from deltacomputer but chat is not visible
 
 ### 2. Website Performance
 - [x] Lets see how to fix slow website calculations and also better for users
@@ -25,18 +25,21 @@
 
 #### GROMACS/AMBER
 - [x] Perf-freq
-- [ ] Power-freq
+- [x] Power-freq
 - [ ] MI3000X data
+- [ ] B300 data
 
 #### FIRESTARTER
 - [ ] Perf-freq
 - [ ] Power-freq
 - [ ] MI3000X data
+- [ ] B300 data
 
 #### LLM
 - [ ] Perf-freq
 - [ ] Power-freq
-- [ ] MI300X data
+- [ ] MI3000X data
+- [ ] B300 data
 
 ### 4. Repeat the standard run (no powercap or frequency scaling) for multiple GPUs
 - [ ] Alex A40
