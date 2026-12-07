@@ -36,4 +36,12 @@
 #### LLM
 - [ ] Perf-freq
 - [ ] Power-freq
-- [ ] MI3000X data
+- [ ] MI300X data
+
+### 4. Repeat the standard run (no powercap or frequency scaling) for multiple GPUs
+- [ ] Alex A40
+- [ ] Alex A100
+- [ ] Helma H100
+- [ ] Helma H200
+- [ ] Testfront MI300x
+- [ ] Testfront B300
